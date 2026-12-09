@@ -348,6 +348,27 @@ document.addEventListener("DOMContentLoaded", async () => {
   ta().addEventListener("input", () => { gutter(); localStorage.setItem("ritikql_sql", ta().value); });
   ta().addEventListener("scroll", () => { $("gutter").scrollTop = ta().scrollTop; $("hl").scrollTop = ta().scrollTop; $("hl").scrollLeft = ta().scrollLeft; });
   $("er").onclick = openER;
+  $("dl").onclick = () => {
+    if (!db) return;
+    const l = document.createElement("a");
+    l.href = URL.createObjectURL(new Blob([db.export()], { type: "application/octet-stream" }));
+    l.download = "ritikql-database.sqlite"; l.click();
+    $("status").textContent = "Database downloaded";
+  };
+  $("ul").onclick = () => $("ulFile").click();
+  $("ulFile").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f || !SQL) return;
+    const old = db;
+    try {
+      openDb(new Uint8Array(await f.arrayBuffer()));
+      db.exec("SELECT name FROM sqlite_master");
+      lastSets = []; msgs = []; renderTables(); renderOut();
+      $("status").textContent = "Database loaded: " + f.name;
+    } catch (err) {
+      db = old; $("status").textContent = "That file is not a valid SQLite database";
+    }
+  };
   $("erClose").onclick = closeER;
   $("erModal").addEventListener("click", e => { if (e.target.id === "erModal") closeER(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeER(); });
@@ -461,44 +482,68 @@ function erModel() {
   add("employees", "mgr", "employees", "empno");
   return { T, order, E, ci };
 }
+function erOrder(T, order, E) {
+  const nb = {}; order.forEach(t => nb[t] = new Set());
+  E.forEach(([a, , b]) => { if (a !== b) { nb[a].add(b); nb[b].add(a); } });
+  const seen = new Set(), out = [];
+  const dfs = t => { if (seen.has(t)) return; seen.add(t); out.push(t); [...nb[t]].sort((x, y) => nb[y].size - nb[x].size).forEach(dfs); };
+  order.filter(t => nb[t].size).sort((x, y) => nb[x].size - nb[y].size).forEach(dfs);
+  order.forEach(t => { if (!seen.has(t)) out.push(t); });
+  return out;
+}
+const sing = s => /ies$/i.test(s) ? s.slice(0, -3) + "y" : /s$/i.test(s) && !/ss$/i.test(s) ? s.slice(0, -1) : s;
 function openER() {
   if (!db) return;
-  const { T, order, E, ci } = erModel();
+  const m = erModel(), { T, E, ci } = m;
   const body = $("erBody");
-  if (!order.length) { body.innerHTML = `<div class="empty">No tables yet.</div>`; $("erNote").textContent = ""; $("erModal").hidden = false; return; }
-  const W = 210, RH = 20, HH = 28, GX = 120, GY = 50, PAD = 30;
-  const cols = Math.min(3, order.length), pos = {};
-  let y = PAD, rowMax = 0;
+  if (!m.order.length) { body.innerHTML = `<div class="empty">No tables yet.</div>`; $("erNote").textContent = ""; $("erModal").hidden = false; return; }
+  const order = erOrder(T, m.order, E);
+  const W = 220, RH = 22, HH = 30, GX = 130, GY = 70, PAD = 40;
+  const cols = Math.min(3, order.length), pos = {}, rowY = [];
+  let y = PAD, rowMax = 0, r = 0;
   order.forEach((t, i) => {
     const c = i % cols, h = HH + T[t].cols.length * RH;
-    if (c === 0 && i) { y += rowMax + GY; rowMax = 0; }
-    pos[t] = { x: PAD + c * (W + GX), y, h }; rowMax = Math.max(rowMax, h);
+    if (c === 0 && i) { y += rowMax + GY; rowMax = 0; r++; }
+    if (c === 0) rowY[r] = y;
+    pos[t] = { x: PAD + c * (W + GX), y, h, c, r }; rowMax = Math.max(rowMax, h);
   });
   const width = PAD * 2 + cols * W + (cols - 1) * GX, height = y + rowMax + PAD;
-  const ay = (t, c) => { const i = ci(t, c); return pos[t].y + HH + (i < 0 ? 0 : i) * RH + RH / 2 + 1; };
+  const ay = (t, c) => { const i = ci(t, c); return pos[t].y + HH + (i < 0 ? 0 : i) * RH + RH / 2; };
+  const fk = new Set(E.map(([a, ac]) => a + "." + ac.toLowerCase()));
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`;
   E.forEach(([a, ac, b, bc]) => {
     const pa = pos[a], pb = pos[b], y1 = ay(a, ac), y2 = ay(b, bc);
-    let sd, ed, x1, x2;
-    if (a === b || pa.x === pb.x) { sd = ed = 1; x1 = pa.x + W; x2 = pb.x + W; }
-    else if (pb.x > pa.x) { sd = 1; ed = -1; x1 = pa.x + W; x2 = pb.x; }
-    else { sd = -1; ed = 1; x1 = pa.x; x2 = pb.x + W; }
-    const d = a === b || pa.x === pb.x ? 70 : 60;
-    svg += `<path class="erl" d="M${x1} ${y1} C${x1 + sd * d} ${y1} ${x2 + ed * d} ${y2} ${x2} ${y2}"/>`;
-    svg += `<text class="ern" x="${x1 + sd * 10 - 3}" y="${y1 - 5}">N</text><text class="ern" x="${x2 + ed * 10 - 3}" y="${y2 - 5}">1</text>`;
+    let sd, ed;
+    if (pa.c === pb.c) sd = ed = 1; else if (pb.c > pa.c) { sd = 1; ed = -1; } else { sd = -1; ed = 1; }
+    const x1 = pa.x + (sd === 1 ? W : 0), x2 = pb.x + (ed === 1 ? W : 0);
+    let d;
+    if (a === b) { d = `M${x1} ${y1} H${x1 + 35} V${y2} H${x2}`; }
+    else if (pa.r === pb.r && Math.abs(pa.c - pb.c) === 1) { const k = 55; d = `M${x1} ${y1} C${x1 + sd * k} ${y1} ${x2 + ed * k} ${y2} ${x2} ${y2}`; }
+    else {
+      const cy = pa.r === pb.r ? pa.y - 28 : rowY[Math.max(pa.r, pb.r)] - 30, o = 24;
+      d = `M${x1} ${y1} H${x1 + sd * o} V${cy} H${x2 + ed * o} V${y2} H${x2}`;
+    }
+    svg += `<path class="erl" d="${d}"/>`;
+    const lab = (x, yy, s, t) => `<text class="ern" x="${x + s * 7}" y="${yy - 6}" text-anchor="${s === 1 ? "start" : "end"}">${t}</text>`;
+    svg += lab(x1, y1, sd, "many") + lab(x2, y2, ed, "one");
   });
   order.forEach(t => {
     const p = pos[t];
-    svg += `<rect class="erb" x="${p.x}" y="${p.y}" width="${W}" height="${p.h}" rx="6"/><path class="erh" d="M${p.x} ${p.y + HH}V${p.y + 6}a6 6 0 0 1 6-6h${W - 12}a6 6 0 0 1 6 6V${p.y + HH}z"/>`;
-    svg += `<text class="ert" x="${p.x + 10}" y="${p.y + 19}">${esc(T[t].name)}</text>`;
+    svg += `<rect class="erb" x="${p.x}" y="${p.y}" width="${W}" height="${p.h}" rx="7"/><path class="erh" d="M${p.x} ${p.y + HH}V${p.y + 7}a7 7 0 0 1 7-7h${W - 14}a7 7 0 0 1 7 7V${p.y + HH}z"/>`;
+    svg += `<text class="ert" x="${p.x + 12}" y="${p.y + 20}">${esc(T[t].name)}</text>`;
     T[t].cols.forEach((c, i) => {
-      const ty = p.y + HH + i * RH + 14;
-      svg += `<text class="erc" x="${p.x + 10}" y="${ty}">${esc(c.n)}</text><text class="erk" x="${p.x + W - 10}" y="${ty}" text-anchor="end">${esc(c.t.toLowerCase())}</text>`;
-      if (c.pk) svg += `<text class="erpk" x="${p.x + W - 10 - Math.max(c.t.length, 1) * 6.6 - 8}" y="${ty}" text-anchor="end">PK</text>`;
+      const ty = p.y + HH + i * RH + 15, isFk = fk.has(t + "." + c.n.toLowerCase());
+      if (c.pk || isFk) svg += `<rect class="${c.pk ? "erpkb" : "erfkb"}" x="${p.x + 1}" y="${p.y + HH + i * RH}" width="${W - 2}" height="${RH}"/>`;
+      svg += `<text class="erc" x="${p.x + 12}" y="${ty}">${esc(c.n)}</text>`;
+      svg += `<text class="erk" x="${p.x + W - 12}" y="${ty}" text-anchor="end">${esc(c.t.toLowerCase())}</text>`;
+      if (c.pk || isFk) svg += `<text class="${c.pk ? "erpk" : "erfk"}" x="${p.x + W - 14 - Math.max(c.t.length, 1) * 6.6}" y="${ty}" text-anchor="end">${c.pk ? "PK" : "FK"}</text>`;
     });
   });
-  body.innerHTML = svg + "</svg>";
-  $("erNote").textContent = E.length ? "N → 1 : many rows on the N side point to one row on the 1 side" : "No relationships found between these tables";
+  svg += "</svg>";
+  const legend = `<div class="erleg"><b>How to read this</b><span><em class="pkc">PK</em> primary key: the unique ID of each row</span><span><em class="fkc">FK</em> foreign key: a column that points to a row in another table</span><span>A line joins the FK column to the PK column it points to. <em>many</em> = the side holding the FK, <em>one</em> = the side it points to.</span></div>`;
+  const plain = E.length ? `<div class="erplain"><b>In plain English</b>${E.map(([a, ac, b, bc]) => `<div>• One <strong>${esc(sing(T[b].name))}</strong> can have many <strong>${esc(T[a].name)}</strong>. Each ${esc(sing(T[a].name))} points to one ${esc(sing(T[b].name))} using <code>${esc(T[a].name)}.${esc(ac)}</code> = <code>${esc(T[b].name)}.${esc(bc)}</code> <span class="muted">(JOIN on this)</span></div>`).join("")}</div>` : "";
+  body.innerHTML = legend + svg + plain;
+  $("erNote").textContent = E.length ? "" : "No relationships found between these tables";
   $("erModal").hidden = false;
 }
 function closeER() { const m = $("erModal"); if (m) m.hidden = true; }

@@ -132,3 +132,15 @@ td.num{text-align:right}
 .erpk{fill:var(--ok);font:700 10px system-ui}
 .erl{fill:none;stroke:var(--accent);stroke-width:1.6;opacity:.85}
 .ern{fill:var(--accent);font:700 11px system-ui}
+
+.erpkb{fill:var(--ok);opacity:.12}.erfkb{fill:var(--accent);opacity:.13}
+.erfk{fill:var(--accent);font:700 10px system-ui}
+.ern{fill:var(--accent);font:700 12px system-ui;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.erl{stroke-linejoin:round}
+.erleg{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--muted);padding:2px 4px 12px}
+.erleg b{color:var(--text);width:100%}
+.erleg em{font-style:normal;font-weight:700;color:var(--accent)}
+.erleg em.pkc{color:var(--ok)}
+.erplain{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px;line-height:1.9}
+.erplain b{display:block;margin-bottom:4px}
+.erplain code{font:12px Consolas,monospace;background:var(--panel2);padding:1px 6px;border-radius:4px}
