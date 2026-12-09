@@ -1,1 +1,1 @@
-mysql editor - ritikql.netlify.app
+mysql editor - https://ritikql.netlify.app/
